@@ -27,6 +27,7 @@ function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [plastic, setPlastic] = useState(false);
+  const [showOverhang, setShowOverhang] = useState(true);
   const gcode = useSyncExternalStore(subscribe, getGcodeSnapshot);
   const downloadable = canDownload && !!gcode.trim();
 
@@ -148,6 +149,15 @@ function App() {
                 </button>
               ))}
             </div>
+            <label className="flex items-center gap-1.5 text-xs text-gray-300 hover:text-white cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showOverhang}
+                onChange={(e) => setShowOverhang(e.target.checked)}
+                className="accent-accent rounded cursor-pointer"
+              />
+              <span>Analyze overhang</span>
+            </label>
             <div className="flex gap-2 ml-auto">
               <IconButtonWithTooltip tooltip="Download gcode">
                 <button
@@ -167,7 +177,7 @@ function App() {
               <div className="h-full w-1/3 bg-accent animate-[loading-bar_1s_ease-in-out_infinite]" />
             </div>
           )}
-          <GCode3DViewer plastic={plastic} />
+          <GCode3DViewer plastic={plastic} showOverhang={showOverhang} />
           <div
             style={{ height: `${outputHeight - 40}px` }}
             className="app-output-overlay absolute px-0 py-0 top-10 left-0 right-0 bg-gray-900/90 overflow-auto p-4 z-10"

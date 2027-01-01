@@ -2,6 +2,7 @@ pub mod gcode;
 pub mod geometry;
 pub mod infill;
 mod job;
+mod overhang;
 mod parser;
 pub mod kinematics;
 pub mod settings;

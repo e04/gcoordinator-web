@@ -82,12 +82,24 @@ function runPython(
     if (firstRun) pyodide.runPython("import sys; print(sys.version)");
     pyodide.runPython(code);
 
+    const printSettings = {
+      nozzleDiameter: pyodide.runPython(
+        '_preview_dimension("nozzle", "nozzle_diameter")',
+      ),
+      layerHeight: pyodide.runPython(
+        '_preview_dimension("layer", "layer_height")',
+      ),
+      extrusionMultiplier: pyodide.runPython(
+        '_preview_dimension("extrusion_option", "extrusion_multiplier")',
+      ),
+    };
+
     const hasFullObject = pyodide.runPython("'full_object' in dir()");
     let gcode = "";
     let toolpath;
     if (hasFullObject) {
       gcode = generateGCode(pyodide);
-      toolpath = parser.parseGCode(gcode);
+      toolpath = parser.parseGCode(gcode, true, printSettings);
       const warnings = toolpath.warningLines;
       if (warnings.length) {
         const lines = Array.from(warnings.subarray(0, 10), (i) => i + 1);
@@ -101,17 +113,7 @@ function runPython(
     try {
       const size = bed?.toJs() as number[] | undefined;
       return {
-        printSettings: {
-          nozzleDiameter: pyodide.runPython(
-            '_preview_dimension("nozzle", "nozzle_diameter")',
-          ),
-          layerHeight: pyodide.runPython(
-            '_preview_dimension("layer", "layer_height")',
-          ),
-          extrusionMultiplier: pyodide.runPython(
-            '_preview_dimension("extrusion_option", "extrusion_multiplier")',
-          ),
-        },
+        printSettings,
         bedSize: size && { x: size[0], y: size[1] },
         gcode,
         toolpath,
@@ -130,7 +132,12 @@ function reply(message: WorkerResponse) {
   const path = message.type === "run-result" && message.result.toolpath;
   self.postMessage(message, {
     transfer: path
-      ? [path.positions.buffer, path.lines.buffer, path.warningLines.buffer]
+      ? [
+          path.positions.buffer,
+          path.lines.buffer,
+          path.warningLines.buffer,
+          path.risks.buffer,
+        ]
       : [],
   });
 }

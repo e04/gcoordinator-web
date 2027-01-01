@@ -96,6 +96,7 @@ struct Preview {
     positions: Vec<f32>,
     lines: Vec<u32>,
     warnings: Vec<u32>,
+    risks: Vec<f32>,
 }
 
 #[derive(Serialize)]
@@ -287,6 +288,7 @@ fn preview(source: &[u8], blocks: &[[u32; 4]], moves: &[[f64; 4]], out: &mut Pre
     out.positions.clear();
     out.lines.clear();
     out.warnings.clear();
+    out.risks.clear();
     let mut machine = Machine::default();
     let mut blocks = blocks.iter().peekable();
     let mut offset = 0;
@@ -454,6 +456,26 @@ pub extern "C" fn warnings_ptr() -> *const u32 {
 #[no_mangle]
 pub extern "C" fn warning_count() -> usize {
     PATH.with_borrow(|p| p.warnings.len())
+}
+#[no_mangle]
+pub extern "C" fn analyze_overhang(
+    nozzle_diameter: f32,
+    layer_height: f32,
+    extrusion_multiplier: f32,
+) -> usize {
+    PATH.with_borrow_mut(|p| {
+        p.risks = crate::overhang::analyze_overhang(
+            &p.positions,
+            nozzle_diameter,
+            layer_height,
+            extrusion_multiplier,
+        );
+        p.risks.len()
+    })
+}
+#[no_mangle]
+pub extern "C" fn risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.risks.as_ptr())
 }
 #[no_mangle]
 pub extern "C" fn inspect_job() -> usize {

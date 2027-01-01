@@ -1,4 +1,11 @@
+import type { PrintSettings } from "../runtime/protocol";
 import type { Toolpath } from "./types";
+
+const DEFAULT_PRINT_SETTINGS: PrintSettings = {
+  nozzleDiameter: 0.4,
+  layerHeight: 0.2,
+  extrusionMultiplier: 1.0,
+};
 
 interface JobInfo {
   bodyStart: number;
@@ -27,9 +34,21 @@ export function createParser(instance: WebAssembly.Instance) {
     new Uint8Array(memory.buffer, ptr, bytes.length).set(bytes);
   }
 
-  function parseGCode(source: string, cached = true): Toolpath {
+  function parseGCode(
+    source: string,
+    cached = true,
+    settings: PrintSettings = DEFAULT_PRINT_SETTINGS,
+  ): Toolpath {
     upload(source);
     const count = invoke("parse_gcode", Number(cached));
+    const riskCount = count
+      ? invoke(
+          "analyze_overhang",
+          settings.nozzleDiameter,
+          settings.layerHeight,
+          settings.extrusionMultiplier,
+        )
+      : 0;
     // The worker transfers these buffers. Wasm owns and reuses its memory.
     const positions = new Float32Array(
       memory.buffer,
@@ -46,7 +65,12 @@ export function createParser(instance: WebAssembly.Instance) {
       invoke("warnings_ptr"),
       invoke("warning_count"),
     ).slice();
-    return { positions, lines, warningLines };
+    const risks = new Float32Array(
+      memory.buffer,
+      invoke("risks_ptr"),
+      riskCount,
+    ).slice();
+    return { positions, lines, warningLines, risks };
   }
 
   function readJob(source: string) {

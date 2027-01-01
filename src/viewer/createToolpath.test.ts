@@ -84,3 +84,32 @@ it.each([undefined, settings])(
     path.dispose();
   },
 );
+
+it.each([undefined, settings])(
+  "applies green-to-red vertex colors only when overhang mode is enabled",
+  (options) => {
+    const gcode = [
+      "M83",
+      "G0 X0 Y0 Z0.2",
+      "G1 X20 Y0 Z0.2 E1",
+      "G0 X0 Y5 Z0.7",
+      "G1 X20 Y5 Z0.7 E1",
+    ].join("\n");
+
+    const plain = createToolpath(gcode, options, undefined, false);
+    expect(plain.mesh.geometry.getAttribute("color")).toBeUndefined();
+    plain.dispose();
+
+    const colored = createToolpath(gcode, options, undefined, true);
+    const color = colored.mesh.geometry.getAttribute("color");
+    expect(color).toBeDefined();
+    expect(color.count).toBe(
+      colored.mesh.geometry.getAttribute("position").count,
+    );
+    // First segment is on the bed (green: G > R), last segment is unsupported (red: R > G).
+    expect(color.getY(0)).toBeGreaterThan(color.getX(0));
+    const last = color.count - 1;
+    expect(color.getX(last)).toBeGreaterThan(color.getY(last));
+    colored.dispose();
+  },
+);

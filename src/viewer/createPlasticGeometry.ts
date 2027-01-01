@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { PrintSettings } from "../runtime/protocol";
+import { writeRiskColor } from "./riskColor";
 
 // Two semicircles joined by flat contact surfaces between layers.
 function beadProfile(settings: PrintSettings) {
@@ -28,6 +29,7 @@ function beadProfile(settings: PrintSettings) {
 export function createPlasticGeometry(
   positions: Float32Array,
   settings: PrintSettings,
+  risks?: Float32Array,
 ) {
   const profile = beadProfile(settings);
   const sides = profile.length;
@@ -46,6 +48,7 @@ export function createPlasticGeometry(
   for (let i = 0; i < count; i++) if (startsRun(i)) runs++;
   const vertices = new Float32Array((count + runs) * sides * 3);
   const normals = new Float32Array(vertices.length);
+  const colors = risks ? new Float32Array(vertices.length) : undefined;
   const indices = new Uint32Array(6 * (count * sides + runs * (sides - 2)));
   const offsets = new Uint32Array(count + 1);
   const side = new THREE.Vector3(0, 1, 0);
@@ -54,7 +57,12 @@ export function createPlasticGeometry(
   let vertex = 0;
   let index = 0;
 
-  function ring(center: THREE.Vector3, tangent: THREE.Vector3, scale = 1) {
+  function ring(
+    center: THREE.Vector3,
+    tangent: THREE.Vector3,
+    scale = 1,
+    risk = 0,
+  ) {
     if (Math.hypot(tangent.x, tangent.y) > 1e-6)
       side.set(-tangent.y, tangent.x, 0).normalize();
     up.crossVectors(tangent, side).normalize();
@@ -70,6 +78,7 @@ export function createPlasticGeometry(
         .addScaledVector(up, ny)
         .normalize()
         .toArray(normals, p);
+      if (colors) writeRiskColor(risk, colors, p);
     }
     return base;
   }
@@ -91,14 +100,15 @@ export function createPlasticGeometry(
     a.fromArray(positions, i * 6);
     b.fromArray(positions, i * 6 + 3);
     direction.subVectors(b, a).normalize();
+    const currentRisk = risks?.[i] ?? 0;
     if (startsRun(i)) {
-      from = ring(a, direction);
+      from = ring(a, direction, 1, currentRisk);
       cap(from, true);
     }
     const end = i + 1 === count || startsRun(i + 1);
     let to;
     if (end) {
-      to = ring(b, direction);
+      to = ring(b, direction, 1, currentRisk);
     } else {
       next
         .fromArray(positions, i * 6 + 9)
@@ -107,10 +117,12 @@ export function createPlasticGeometry(
         .add(direction);
       // Limit the miter length at sharp reversals.
       const scale = 2 / Math.max(1, next.length());
+      const bendRisk = risks ? (currentRisk + (risks[i + 1] ?? currentRisk)) * 0.5 : 0;
       to = ring(
         b,
         next.lengthSq() < 1e-8 ? direction : next.normalize(),
         scale,
+        bendRisk,
       );
     }
     for (let j = 0; j < sides; j++) {
@@ -130,6 +142,9 @@ export function createPlasticGeometry(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  if (colors) {
+    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  }
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   return { geometry, offsets };
 }

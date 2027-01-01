@@ -97,3 +97,32 @@ it("does not project arcs from unsupported planes onto XY", () => {
   expect([...path.warningLines]).toEqual([0, 1]);
   expect([...new Set(path.lines)]).toEqual([3]);
 });
+
+it("computes drop/overhang risk per extruding segment", () => {
+  const settings = {
+    nozzleDiameter: 1.0,
+    layerHeight: 0.5,
+    extrusionMultiplier: 1.0,
+  };
+  const path = parseGCode(
+    [
+      "M83",
+      "G0 X0 Y0 Z0.5",
+      "G1 X20 Y0 Z0.5 E1", // layer 1 on bed -> safe
+      "G0 X0 Y0 Z1.0",
+      "G1 X20 Y0 Z1.0 E1", // directly above layer 1 -> safe
+      "G0 X0 Y0.85 Z1.5",
+      "G1 X20 Y0.85 Z1.5 E1", // moderate overhang -> caution (~0.5)
+      "G0 X0 Y3.0 Z2.0",
+      "G1 X20 Y3.0 Z2.0 E1", // completely unsupported -> high risk (1.0)
+    ].join("\n"),
+    true,
+    settings,
+  );
+  expect(path.risks).toHaveLength(4);
+  expect(path.risks[0]).toBe(0);
+  expect(path.risks[1]).toBe(0);
+  expect(path.risks[2]).toBeGreaterThan(0.4);
+  expect(path.risks[2]).toBeLessThan(0.6);
+  expect(path.risks[3]).toBe(1);
+});

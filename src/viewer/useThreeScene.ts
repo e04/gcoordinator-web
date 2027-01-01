@@ -60,9 +60,14 @@ function createScene(container: HTMLElement) {
       scene.add(grid);
       invalidate();
     },
-    load(gcode: string, settings?: PrintSettings, toolpath?: Toolpath) {
+    load(
+      gcode: string,
+      settings?: PrintSettings,
+      toolpath?: Toolpath,
+      showOverhang = false,
+    ) {
       path?.dispose();
-      path = createToolpath(gcode, settings, toolpath);
+      path = createToolpath(gcode, settings, toolpath, showOverhang);
       scene.add(path.mesh);
       if (lastCode !== gcode) fitCamera(path.mesh.geometry, controls);
       lastCode = gcode;
@@ -92,6 +97,7 @@ export function useThreeScene(
   bedSize?: BedSize,
   settings?: PrintSettings,
   toolpath?: Toolpath,
+  showOverhang = false,
 ) {
   const { x = 1000, y = 1000 } = bedSize ?? {};
   const container = useRef<HTMLDivElement>(null);
@@ -107,12 +113,12 @@ export function useThreeScene(
   }, []);
   useEffect(() => scene.current?.resizeBed(x, y), [x, y]);
   useEffect(
-    () => scene.current?.load(gcode, settings, toolpath),
-    [gcode, settings, toolpath],
+    () => scene.current?.load(gcode, settings, toolpath, showOverhang),
+    [gcode, settings, toolpath, showOverhang],
   );
   useEffect(
     () => scene.current?.select(selectedLine),
-    [gcode, selectedLine, settings, toolpath],
+    [gcode, selectedLine, settings, toolpath, showOverhang],
   );
   return container;
 }

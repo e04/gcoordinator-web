@@ -3,4 +3,6 @@ export interface Toolpath {
   positions: Float32Array;
   lines: Uint32Array;
   warningLines: Uint32Array;
+  // Drop / overhang risk per extruding segment in [0, 1] (0 = safe, 1 = unsupported).
+  risks: Float32Array;
 }
