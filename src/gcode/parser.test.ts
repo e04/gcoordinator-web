@@ -119,10 +119,50 @@ it("computes drop/overhang risk per extruding segment", () => {
     true,
     settings,
   );
-  expect(path.risks).toHaveLength(4);
-  expect(path.risks[0]).toBe(0);
-  expect(path.risks[1]).toBe(0);
-  expect(path.risks[2]).toBeGreaterThan(0.4);
-  expect(path.risks[2]).toBeLessThan(0.6);
-  expect(path.risks[3]).toBe(1);
+  expect(path.analysis.overhang).toHaveLength(4);
+  expect(path.analysis.overhang[0]).toBe(0);
+  expect(path.analysis.overhang[1]).toBe(0);
+  expect(path.analysis.overhang[2]).toBeGreaterThan(0.4);
+  expect(path.analysis.overhang[2]).toBeLessThan(0.6);
+  expect(path.analysis.overhang[3]).toBe(1);
+});
+
+it("computes collision, volumetric flow rate, and cooling revisit risks", () => {
+  const settings = {
+    nozzleDiameter: 0.8,
+    layerHeight: 0.5,
+    extrusionMultiplier: 1.0,
+    filamentDiameter: 1.75,
+  };
+  const path = parseGCode(
+    [
+      "M83",
+      // Layer 1 & 2 fast 10mm pass: F=600 (10mm/s, 1s/layer -> cooling risk), low E -> safe flow
+      "G0 F5000 X0 Y0 Z0.5",
+      "G1 F600 X10 Y0 Z0.5 E0.5",
+      "G0 F5000 X0 Y0 Z1.0",
+      "G1 F600 X10 Y0 Z1.0 E0.5",
+      // Same-layer double extrusion at Z=1.0 with huge flow rate (F=1800, E=5 over 10mm)
+      "G0 X0 Y0 Z1.0",
+      "G1 F1800 X10 Y0 Z1.0 E5.0",
+      // Travel cutting across the printed wall at Z=0.5 (below Z=1.0)
+      "G0 X5 Y-10 Z0.5",
+      "G0 X5 Y10 Z0.5",
+      // Final extrusion at Z=0.5 far away
+      "G1 F300 X15 Y10 Z0.5 E0.5",
+    ].join("\n"),
+    true,
+    settings,
+  );
+  // Flow rate: segment 0 is low (~1.2 mm^3/s), segment 2 is excessive (~36 mm^3/s).
+  expect(path.analysis.flow[0]).toBe(0);
+  expect(path.analysis.flow[2]).toBe(1);
+  // Cooling: layer 2 revisits layer 1 after ~1s -> high risk.
+  expect(path.analysis.cooling[0]).toBe(0);
+  expect(path.analysis.cooling[1]).toBe(1);
+  // Collision: double extrusion on segment 2 and travel cutting through the wall.
+  expect(path.analysis.collision[0]).toBe(0);
+  expect(path.analysis.collision[2]).toBe(1);
+  expect(path.analysis.travelCollisionRisks.length).toBeGreaterThanOrEqual(1);
+  expect(path.analysis.travelCollisionRisks[0]).toBe(1);
 });

@@ -29,6 +29,7 @@ struct Output {
     moves: Vec<[f64; 4]>,
     // UTF-8 byte range and move range of each uninterrupted G1 block.
     blocks: Vec<[u32; 4]>,
+    block_feeds: Vec<f64>,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -164,6 +165,7 @@ impl Output {
                 first as u32,
                 self.moves.len() as u32,
             ]);
+            self.block_feeds.push(s.speed.parse::<f64>().unwrap_or(0.));
         }
         Some(())
     }
@@ -211,6 +213,7 @@ pub extern "C" fn render() -> i32 {
         o.text.clear();
         o.moves.clear();
         o.blocks.clear();
+        o.block_feeds.clear();
         let Ok(job) = META.with_borrow(|m| serde_json::from_slice(m)) else {
             return -1;
         };
@@ -226,6 +229,7 @@ pub extern "C" fn defaults() -> usize {
         o.text.clear();
         o.moves.clear();
         o.blocks.clear();
+        o.block_feeds.clear();
         o.text = binding_schema();
         o.text.len()
     })
@@ -249,12 +253,15 @@ pub extern "C" fn moves() -> *const [f64; 4] {
 
 // Reuse rounded coordinates only for a byte-identical render. Custom Python
 // output and edited programs always go through the text scanner.
-pub(crate) fn with_preview<T>(source: &[u8], f: impl FnOnce(&[[u32; 4]], &[[f64; 4]]) -> T) -> T {
+pub(crate) fn with_preview<T>(
+    source: &[u8],
+    f: impl FnOnce(&[[u32; 4]], &[f64], &[[f64; 4]]) -> T,
+) -> T {
     RESULT.with_borrow(|o| {
         if source == o.text.as_bytes() {
-            f(&o.blocks, &o.moves)
+            f(&o.blocks, &o.block_feeds, &o.moves)
         } else {
-            f(&[], &[])
+            f(&[], &[], &[])
         }
     })
 }

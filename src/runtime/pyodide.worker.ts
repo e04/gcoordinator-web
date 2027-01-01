@@ -49,6 +49,12 @@ def _preview_bed_size():
         bed = _gc.get_settings()["Hardware"]["bed_size"]
         x, y = float(bed["bed_size_x"]), float(bed["bed_size_y"])
         if isfinite(x) and isfinite(y) and x > 0 and y > 0:
+            try:
+                z = float(bed["bed_size_z"])
+                if isfinite(z) and z > 0:
+                    return [x, y, z]
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
             return [x, y]
     except (KeyError, TypeError, ValueError, OverflowError):
         pass
@@ -92,6 +98,9 @@ function runPython(
       extrusionMultiplier: pyodide.runPython(
         '_preview_dimension("extrusion_option", "extrusion_multiplier")',
       ),
+      filamentDiameter: pyodide.runPython(
+        '_preview_dimension("nozzle", "filament_diameter")',
+      ),
     };
 
     const hasFullObject = pyodide.runPython("'full_object' in dir()");
@@ -114,7 +123,7 @@ function runPython(
       const size = bed?.toJs() as number[] | undefined;
       return {
         printSettings,
-        bedSize: size && { x: size[0], y: size[1] },
+        bedSize: size && { x: size[0], y: size[1], ...(size[2] !== undefined ? { z: size[2] } : {}) },
         gcode,
         toolpath,
         stdout: outputLines.join("\n"),
@@ -136,7 +145,12 @@ function reply(message: WorkerResponse) {
           path.positions.buffer,
           path.lines.buffer,
           path.warningLines.buffer,
-          path.risks.buffer,
+          path.analysis.overhang.buffer,
+          path.analysis.collision.buffer,
+          path.analysis.flow.buffer,
+          path.analysis.cooling.buffer,
+          path.analysis.travelCollisionPositions.buffer,
+          path.analysis.travelCollisionRisks.buffer,
         ]
       : [],
   });

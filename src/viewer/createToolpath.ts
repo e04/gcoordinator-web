@@ -1,30 +1,44 @@
-import type { Toolpath } from "../gcode/types";
+import type { AnalysisMode, Toolpath } from "../gcode/types";
 import * as THREE from "three";
 import { parseGCode } from "../gcode/parser";
 import type { PrintSettings } from "../runtime/protocol";
 import { createPlasticGeometry } from "./createPlasticGeometry";
-import { buildLineRiskColors } from "./riskColor";
+import { buildLineRiskColors, writeRiskColor } from "./riskColor";
 import { updateSelection } from "./updateSelection";
+
+function createTravelCollisionLines(
+  positions: Float32Array,
+  risks: Float32Array,
+) {
+  const colors = new Float32Array(positions.length);
+  for (let i = 0; i < risks.length; i++) {
+    writeRiskColor(risks[i], colors, i * 6);
+    writeRiskColor(risks[i], colors, i * 6 + 3);
+  }
+  const geometry = new THREE.BufferGeometry()
+    .setAttribute("position", new THREE.BufferAttribute(positions, 3))
+    .setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const material = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+  });
+  return new THREE.LineSegments(geometry, material);
+}
 
 export function createToolpath(
   gcode: string,
   settings?: PrintSettings,
   toolpath?: Toolpath,
-  showOverhang = false,
+  analysisMode: AnalysisMode = "none",
 ) {
-  const { positions, lines, risks } =
+  const { positions, lines, analysis } =
     toolpath ?? parseGCode(gcode, true, settings);
-  const plastic =
-    settings &&
-    createPlasticGeometry(
-      positions,
-      settings,
-      showOverhang ? risks : undefined,
-    );
+  const risks = analysisMode === "none" ? undefined : analysis[analysisMode];
+  const plastic = settings && createPlasticGeometry(positions, settings, risks);
   const mesh = plastic
     ? new THREE.Mesh(
         plastic.geometry,
-        showOverhang
+        risks
           ? [
               new THREE.MeshStandardMaterial({
                 color: 0xffffff,
@@ -50,7 +64,7 @@ export function createToolpath(
           "position",
           new THREE.BufferAttribute(positions, 3),
         );
-        if (showOverhang) {
+        if (risks) {
           geometry.setAttribute(
             "color",
             new THREE.BufferAttribute(
@@ -59,7 +73,7 @@ export function createToolpath(
             ),
           );
         }
-        const materials = showOverhang
+        const materials = risks
           ? [
               new THREE.LineBasicMaterial({
                 color: 0xffffff,
@@ -73,12 +87,29 @@ export function createToolpath(
             );
         return new THREE.LineSegments(geometry, materials);
       })();
+
+  const travelCollisions =
+    analysisMode === "collision" && analysis.travelCollisionRisks.length > 0
+      ? createTravelCollisionLines(
+          analysis.travelCollisionPositions,
+          analysis.travelCollisionRisks,
+        )
+      : undefined;
+  if (travelCollisions) {
+    mesh.add(travelCollisions);
+  }
+
   return {
     mesh,
     select(line: number | null) {
       updateSelection(mesh.geometry, lines, line, plastic?.offsets);
     },
     dispose() {
+      if (travelCollisions) {
+        travelCollisions.removeFromParent();
+        travelCollisions.geometry.dispose();
+        travelCollisions.material.dispose();
+      }
       mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.material.forEach((material) => material.dispose());

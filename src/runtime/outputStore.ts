@@ -50,6 +50,10 @@ export function getBedSizeSnapshot() {
   return store.bedSize;
 }
 
+export function getPrintSettingsSnapshot() {
+  return store.printSettings;
+}
+
 export function getGcodeSnapshot(): string {
   return store.gcode;
 }

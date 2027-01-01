@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
+import type { AnalysisMode } from "./gcode/types";
 import { getGcodeSnapshot, subscribe } from "./runtime/outputStore";
 import GCodeTextViewer from "./viewer/GCodeTextViewer";
 import ConsoleOutput from "./components/ConsoleOutput";
@@ -27,7 +28,7 @@ function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [plastic, setPlastic] = useState(false);
-  const [showOverhang, setShowOverhang] = useState(true);
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("overhang");
   const gcode = useSyncExternalStore(subscribe, getGcodeSnapshot);
   const downloadable = canDownload && !!gcode.trim();
 
@@ -149,15 +150,18 @@ function App() {
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-gray-300 hover:text-white cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showOverhang}
-                onChange={(e) => setShowOverhang(e.target.checked)}
-                className="accent-accent rounded cursor-pointer"
-              />
-              <span>Analyze overhang</span>
-            </label>
+            <select
+              aria-label="Analysis mode"
+              value={analysisMode}
+              onChange={(e) => setAnalysisMode(e.target.value as AnalysisMode)}
+              className="rounded-md bg-gray-950 border border-gray-700 px-2 py-1 text-xs font-medium text-gray-200 hover:border-gray-600 focus:outline-none focus:border-accent cursor-pointer"
+            >
+              <option value="none">Analysis: Off</option>
+              <option value="overhang">Analyze overhang</option>
+              <option value="collision">Analyze collision</option>
+              <option value="flow">Analyze flow rate</option>
+              <option value="cooling">Analyze cooling</option>
+            </select>
             <div className="flex gap-2 ml-auto">
               <IconButtonWithTooltip tooltip="Download gcode">
                 <button
@@ -177,7 +181,7 @@ function App() {
               <div className="h-full w-1/3 bg-accent animate-[loading-bar_1s_ease-in-out_infinite]" />
             </div>
           )}
-          <GCode3DViewer plastic={plastic} showOverhang={showOverhang} />
+          <GCode3DViewer plastic={plastic} analysisMode={analysisMode} />
           <div
             style={{ height: `${outputHeight - 40}px` }}
             className="app-output-overlay absolute px-0 py-0 top-10 left-0 right-0 bg-gray-900/90 overflow-auto p-4 z-10"

@@ -1,7 +1,9 @@
 // All coordinates used by geometry and bounds are physical millimetres.
+use crate::analysis::{analyze_toolpath, AnalysisOutput, TravelMove};
 use serde::Serialize;
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     f64::consts::{FRAC_PI_2, TAU},
 };
 
@@ -87,6 +89,8 @@ struct Machine {
     pos: Point,
     offset: Point,
     e: f64,
+    feedrate: f64,
+    time: f64,
     relative: bool,
     relative_e: bool,
     unsupported_plane: bool,
@@ -96,7 +100,11 @@ struct Preview {
     positions: Vec<f32>,
     lines: Vec<u32>,
     warnings: Vec<u32>,
-    risks: Vec<f32>,
+    extrusions: Vec<f32>,
+    feedrates: Vec<f32>,
+    timestamps: Vec<f32>,
+    travels: Vec<TravelMove>,
+    analysis: AnalysisOutput,
 }
 
 #[derive(Serialize)]
@@ -108,10 +116,51 @@ struct Job {
     body_start: usize,
     min: Point,
     max: Point,
+    end_pos: Point,
+    end_trail: Vec<Point>,
     max_nozzle: f64,
     max_bed: f64,
     hits_cutter_zone: bool,
     has_offset: bool,
+}
+
+fn dist3(a: Point, b: Point) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt()
+}
+
+fn sample_end_trail(trail: &VecDeque<Point>, max_len: f64) -> Vec<Point> {
+    if trail.len() < 2 {
+        return Vec::new();
+    }
+    let mut result = vec![*trail.back().unwrap()];
+    let mut total = 0.;
+    let mut last_kept = result[0];
+    let mut prev = result[0];
+    for &p in trail.iter().rev().skip(1) {
+        let seg = dist3(prev, p);
+        if seg <= 1e-9 {
+            continue;
+        }
+        if total + seg >= max_len {
+            let t = (max_len - total) / seg;
+            result.push([
+                prev[0] + (p[0] - prev[0]) * t,
+                prev[1] + (p[1] - prev[1]) * t,
+                prev[2] + (p[2] - prev[2]) * t,
+            ]);
+            return result;
+        }
+        total += seg;
+        if dist3(last_kept, p) >= 0.25 {
+            result.push(p);
+            last_kept = p;
+        }
+        prev = p;
+    }
+    if result.last() != Some(&prev) {
+        result.push(prev);
+    }
+    result
 }
 
 fn crosses([x, y, _]: Point, [nx, ny, _]: Point) -> bool {
@@ -124,7 +173,7 @@ fn crosses([x, y, _]: Point, [nx, ny, _]: Point) -> bool {
     (x <= X && y <= Y) || (nx <= X && ny <= Y) || y + (ny - y) * (X - x) / (nx - x) <= Y
 }
 
-type Emit<'a> = dyn FnMut(Point, Point, bool) + 'a;
+type Emit<'a> = dyn FnMut(Point, Point, bool, f64, f64, f64) + 'a;
 impl Machine {
     fn execute(&mut self, w: &Words, emit: &mut Emit) -> Result<(), ()> {
         match w.op {
@@ -151,6 +200,11 @@ impl Machine {
                 }
             }
             (b'G', op @ 0..=3) => {
+                if let Some(f) = w.get(b'F') {
+                    if f > 0. {
+                        self.feedrate = f;
+                    }
+                }
                 let xyz = b"XYZ".map(|k| w.get(k));
                 self.motion(op, xyz, w.get(b'E'), Some(w), emit)?;
             }
@@ -181,14 +235,32 @@ impl Machine {
         if !next_e.is_finite() || end.iter().any(|v| !(*v as f32).is_finite()) {
             return Err(());
         }
-        let extrude = op != 0 && next_e > self.e;
+        let delta_e = next_e - self.e;
+        let extrude = op != 0 && delta_e > 0.;
+        let feed = self.feedrate;
+        let time = &mut self.time;
+        let mut emit_timed = |a: Point, b: Point, print: bool, de: f64| {
+            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+            if feed > 0. && len > 0. {
+                *time += len / (feed / 60.);
+            }
+            emit(a, b, print, de, feed, *time);
+        };
         if op >= 2 {
             if self.unsupported_plane {
                 return Err(());
             }
-            arc(self.pos, end, words.ok_or(())?, op == 2, extrude, emit)?;
-        } else if xyz.iter().any(Option::is_some) {
-            emit(self.pos, end, extrude && self.pos != end);
+            arc(
+                self.pos,
+                end,
+                words.ok_or(())?,
+                op == 2,
+                extrude,
+                if extrude { delta_e } else { 0. },
+                &mut emit_timed,
+            )?;
+        } else if xyz.iter().any(Option::is_some) && self.pos != end {
+            emit_timed(self.pos, end, extrude, if extrude { delta_e } else { 0. });
         }
         self.pos = end;
         self.e = next_e;
@@ -203,7 +275,8 @@ fn arc(
     w: &Words,
     cw: bool,
     extrude: bool,
-    emit: &mut Emit,
+    delta_e: f64,
+    emit: &mut dyn FnMut(Point, Point, bool, f64),
 ) -> Result<(), ()> {
     let [x, y, z] = start;
     let [nx, ny, nz] = end;
@@ -244,6 +317,7 @@ fn arc(
     }
     let mut prev = start;
     let mut from = 0.;
+    let mut prev_t = 0.;
     for to in cuts
         .into_iter()
         .filter(|&v| v > 0. && v < sweep)
@@ -263,9 +337,15 @@ fn arc(
                 ]
             };
             if prev != p {
-                emit(prev, p, extrude)
+                let seg_e = if extrude {
+                    delta_e * (t - prev_t) / sweep
+                } else {
+                    0.
+                };
+                emit(prev, p, extrude, seg_e)
             }
             prev = p;
+            prev_t = t;
         }
         from = to;
     }
@@ -273,30 +353,54 @@ fn arc(
 }
 
 impl Preview {
-    fn emit(&mut self, line: u32) -> impl FnMut(Point, Point, bool) + '_ {
-        move |a, b, print| {
+    fn emit(&mut self, line: u32) -> impl FnMut(Point, Point, bool, f64, f64, f64) + '_ {
+        move |a, b, print, de, feed, time| {
+            let a32 = a.map(|v| v as f32);
+            let b32 = b.map(|v| v as f32);
             if print {
-                self.positions.extend(a.map(|v| v as f32));
-                self.positions.extend(b.map(|v| v as f32));
+                self.positions.extend(a32);
+                self.positions.extend(b32);
                 self.lines.push(line);
+                self.extrusions.push(de as f32);
+                self.feedrates.push(feed as f32);
+                self.timestamps.push(time as f32);
+            } else if !self.lines.is_empty() {
+                self.travels.push(TravelMove {
+                    a: a32,
+                    b: b32,
+                    after_segment: self.lines.len(),
+                });
             }
         }
     }
 }
 
-fn preview(source: &[u8], blocks: &[[u32; 4]], moves: &[[f64; 4]], out: &mut Preview) {
+fn preview(
+    source: &[u8],
+    blocks: &[[u32; 4]],
+    block_feeds: &[f64],
+    moves: &[[f64; 4]],
+    out: &mut Preview,
+) {
     out.positions.clear();
     out.lines.clear();
     out.warnings.clear();
-    out.risks.clear();
+    out.extrusions.clear();
+    out.feedrates.clear();
+    out.timestamps.clear();
+    out.travels.clear();
+    out.analysis = AnalysisOutput::default();
     let mut machine = Machine::default();
-    let mut blocks = blocks.iter().peekable();
+    let mut blocks = blocks.iter().zip(block_feeds.iter().copied()).peekable();
     let mut offset = 0;
     let mut line = 0;
     while offset < source.len() {
-        if let Some(&&[start, end, first, last]) = blocks.peek() {
+        if let Some(&(&[start, end, first, last], block_feed)) = blocks.peek() {
             if offset == start as usize {
                 blocks.next();
+                if block_feed > 0. {
+                    machine.feedrate = block_feed;
+                }
                 for &[x, y, z, e] in &moves[first as usize..last as usize] {
                     if machine
                         .motion(1, [x, y, z].map(Some), Some(e), None, &mut out.emit(line))
@@ -357,6 +461,8 @@ fn read_job(source: &str) -> Option<Job> {
         body_start: source[..bytes].encode_utf16().count(),
         min: [f64::INFINITY; 3],
         max: [f64::NEG_INFINITY; 3],
+        end_pos: [0.; 3],
+        end_trail: Vec::new(),
         max_bed: bed,
         max_nozzle: nozzle,
         hits_cutter_zone: false,
@@ -366,6 +472,9 @@ fn read_job(source: &str) -> Option<Job> {
         relative_e: true,
         ..Default::default()
     };
+    const MAX_TRAIL_LEN: f64 = 10.0;
+    let mut trail: VecDeque<Point> = VecDeque::new();
+    let mut trail_len = 0.;
     for row in rows {
         let Some(w) = scan(row.as_bytes()).ok()? else {
             continue;
@@ -397,7 +506,7 @@ fn read_job(source: &str) -> Option<Job> {
             _ => (),
         }
         machine
-            .execute(&w, &mut |prev, p, _| {
+            .execute(&w, &mut |prev, p, extrude, _, _, _| {
                 // The first travel establishes the position. Its origin is synthetic.
                 job.hits_cutter_zone |= if job.min[0].is_infinite() {
                     crosses(p, p)
@@ -408,10 +517,35 @@ fn read_job(source: &str) -> Option<Job> {
                     job.min[i] = job.min[i].min(v);
                     job.max[i] = job.max[i].max(v);
                 }
+                if extrude {
+                    if trail.back() != Some(&prev) {
+                        trail.clear();
+                        trail_len = 0.;
+                        trail.push_back(prev);
+                    }
+                    if let Some(&last) = trail.back() {
+                        trail_len += dist3(last, p);
+                    }
+                    trail.push_back(p);
+                    while trail.len() > 2 {
+                        let seg = dist3(trail[0], trail[1]);
+                        if trail_len - seg >= MAX_TRAIL_LEN {
+                            trail.pop_front();
+                            trail_len -= seg;
+                        } else {
+                            break;
+                        }
+                    }
+                } else {
+                    trail.clear();
+                    trail_len = 0.;
+                }
             })
             .ok()?;
     }
     job.has_offset = machine.offset != [0.; 3];
+    job.end_pos = machine.pos;
+    job.end_trail = sample_end_trail(&trail, 8.0);
     job.min[0].is_finite().then_some(job)
 }
 
@@ -433,9 +567,11 @@ pub extern "C" fn parse_gcode(cached: bool) -> usize {
     SOURCE.with_borrow(|s| {
         PATH.with_borrow_mut(|p| {
             if cached {
-                crate::job::with_preview(s, |blocks, moves| preview(s, blocks, moves, p));
+                crate::job::with_preview(s, |blocks, feeds, moves| {
+                    preview(s, blocks, feeds, moves, p)
+                });
             } else {
-                preview(s, &[], &[], p);
+                preview(s, &[], &[], &[], p);
             }
             p.lines.len()
         })
@@ -458,24 +594,54 @@ pub extern "C" fn warning_count() -> usize {
     PATH.with_borrow(|p| p.warnings.len())
 }
 #[no_mangle]
-pub extern "C" fn analyze_overhang(
+pub extern "C" fn analyze_toolpath_wasm(
     nozzle_diameter: f32,
     layer_height: f32,
     extrusion_multiplier: f32,
+    filament_diameter: f32,
 ) -> usize {
     PATH.with_borrow_mut(|p| {
-        p.risks = crate::overhang::analyze_overhang(
+        p.analysis = analyze_toolpath(
             &p.positions,
+            &p.extrusions,
+            &p.feedrates,
+            &p.timestamps,
+            &p.travels,
             nozzle_diameter,
             layer_height,
             extrusion_multiplier,
+            filament_diameter,
         );
-        p.risks.len()
+        p.analysis.overhang.len()
     })
 }
 #[no_mangle]
-pub extern "C" fn risks_ptr() -> *const f32 {
-    PATH.with_borrow(|p| p.risks.as_ptr())
+pub extern "C" fn overhang_risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.overhang.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn collision_risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.collision.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn flow_risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.flow.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn cooling_risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.cooling.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn travel_collision_count() -> usize {
+    PATH.with_borrow(|p| p.analysis.travel_collision_risks.len())
+}
+#[no_mangle]
+pub extern "C" fn travel_collision_positions_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.travel_collision_positions.as_ptr())
+}
+#[no_mangle]
+pub extern "C" fn travel_collision_risks_ptr() -> *const f32 {
+    PATH.with_borrow(|p| p.analysis.travel_collision_risks.as_ptr())
 }
 #[no_mangle]
 pub extern "C" fn inspect_job() -> usize {

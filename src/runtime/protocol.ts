@@ -2,12 +2,14 @@ import type { Toolpath } from "../gcode/types";
 export interface BedSize {
   x: number;
   y: number;
+  z?: number;
 }
 
 export interface PrintSettings {
   nozzleDiameter: number;
   layerHeight: number;
   extrusionMultiplier: number;
+  filamentDiameter?: number;
 }
 
 export interface RunResult {

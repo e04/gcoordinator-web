@@ -5,6 +5,7 @@ const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   nozzleDiameter: 0.4,
   layerHeight: 0.2,
   extrusionMultiplier: 1.0,
+  filamentDiameter: 1.75,
 };
 
 interface JobInfo {
@@ -14,6 +15,8 @@ interface JobInfo {
   fan: number;
   min: number[];
   max: number[];
+  endPos: number[];
+  endTrail: number[][];
   maxBed: number;
   maxNozzle: number;
   hitsCutterZone: boolean;
@@ -41,14 +44,16 @@ export function createParser(instance: WebAssembly.Instance) {
   ): Toolpath {
     upload(source);
     const count = invoke("parse_gcode", Number(cached));
-    const riskCount = count
+    const analyzed = count
       ? invoke(
-          "analyze_overhang",
+          "analyze_toolpath_wasm",
           settings.nozzleDiameter,
           settings.layerHeight,
           settings.extrusionMultiplier,
+          settings.filamentDiameter ?? 1.75,
         )
       : 0;
+    const travelHits = analyzed ? invoke("travel_collision_count") : 0;
     // The worker transfers these buffers. Wasm owns and reuses its memory.
     const positions = new Float32Array(
       memory.buffer,
@@ -65,12 +70,49 @@ export function createParser(instance: WebAssembly.Instance) {
       invoke("warnings_ptr"),
       invoke("warning_count"),
     ).slice();
-    const risks = new Float32Array(
+    const overhang = new Float32Array(
       memory.buffer,
-      invoke("risks_ptr"),
-      riskCount,
+      invoke("overhang_risks_ptr"),
+      analyzed,
     ).slice();
-    return { positions, lines, warningLines, risks };
+    const collision = new Float32Array(
+      memory.buffer,
+      invoke("collision_risks_ptr"),
+      analyzed,
+    ).slice();
+    const flow = new Float32Array(
+      memory.buffer,
+      invoke("flow_risks_ptr"),
+      analyzed,
+    ).slice();
+    const cooling = new Float32Array(
+      memory.buffer,
+      invoke("cooling_risks_ptr"),
+      analyzed,
+    ).slice();
+    const travelCollisionPositions = new Float32Array(
+      memory.buffer,
+      invoke("travel_collision_positions_ptr"),
+      travelHits * 6,
+    ).slice();
+    const travelCollisionRisks = new Float32Array(
+      memory.buffer,
+      invoke("travel_collision_risks_ptr"),
+      travelHits,
+    ).slice();
+    return {
+      positions,
+      lines,
+      warningLines,
+      analysis: {
+        overhang,
+        collision,
+        flow,
+        cooling,
+        travelCollisionPositions,
+        travelCollisionRisks,
+      },
+    };
   }
 
   function readJob(source: string) {

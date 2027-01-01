@@ -1,4 +1,4 @@
-import type { Toolpath } from "../gcode/types";
+import type { AnalysisMode, Toolpath } from "../gcode/types";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -64,10 +64,10 @@ function createScene(container: HTMLElement) {
       gcode: string,
       settings?: PrintSettings,
       toolpath?: Toolpath,
-      showOverhang = false,
+      analysisMode: AnalysisMode = "none",
     ) {
       path?.dispose();
-      path = createToolpath(gcode, settings, toolpath, showOverhang);
+      path = createToolpath(gcode, settings, toolpath, analysisMode);
       scene.add(path.mesh);
       if (lastCode !== gcode) fitCamera(path.mesh.geometry, controls);
       lastCode = gcode;
@@ -97,7 +97,7 @@ export function useThreeScene(
   bedSize?: BedSize,
   settings?: PrintSettings,
   toolpath?: Toolpath,
-  showOverhang = false,
+  analysisMode: AnalysisMode = "none",
 ) {
   const { x = 1000, y = 1000 } = bedSize ?? {};
   const container = useRef<HTMLDivElement>(null);
@@ -113,12 +113,12 @@ export function useThreeScene(
   }, []);
   useEffect(() => scene.current?.resizeBed(x, y), [x, y]);
   useEffect(
-    () => scene.current?.load(gcode, settings, toolpath, showOverhang),
-    [gcode, settings, toolpath, showOverhang],
+    () => scene.current?.load(gcode, settings, toolpath, analysisMode),
+    [gcode, settings, toolpath, analysisMode],
   );
   useEffect(
     () => scene.current?.select(selectedLine),
-    [gcode, selectedLine, settings, toolpath, showOverhang],
+    [gcode, selectedLine, settings, toolpath, analysisMode],
   );
   return container;
 }

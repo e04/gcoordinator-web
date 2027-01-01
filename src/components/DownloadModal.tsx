@@ -1,12 +1,20 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   assembleGCode,
+  generatePrimeLine,
   generateProfile,
+  prepareCustomExport,
   printers,
   profileError,
   readJob,
+  type ExportOptions,
 } from "../gcode/printerProfiles";
 import { useLocalStorageState } from "../hooks/useLocalStorageState";
+import {
+  getBedSizeSnapshot,
+  getPrintSettingsSnapshot,
+  subscribe,
+} from "../runtime/outputStore";
 import { downloadTextFile } from "../utils/downloadTextFile";
 
 interface DownloadModalProps {
@@ -19,6 +27,8 @@ const field =
   "w-full rounded-md border border-gray-600 bg-gray-800 px-2 py-1.5 text-sm text-gray-100 focus:outline-none focus:ring-1 focus:ring-accent";
 const label = "block space-y-1 text-xs text-gray-300";
 
+const parseBool = (value: string) => value === "true";
+
 export default function DownloadModal({
   isOpen,
   onClose,
@@ -28,17 +38,59 @@ export default function DownloadModal({
     () => `gcoordinator-web-${new Date().toISOString().replace(/:/g, "-")}`,
   );
   const [id, setId] = useLocalStorageState("gcoordinator-printer", "custom");
-  const printer = printers.find((p) => p.id === id);
-  const needsJob = isOpen && !!printer;
-  const job = useMemo(
-    () => (needsJob ? readJob(gcode) : null),
-    [gcode, needsJob],
+  const [primeLine, setPrimeLine] = useLocalStorageState(
+    "gcoordinator-prime-line",
+    true,
+    parseBool,
+    String,
   );
+  const [antiStringing, setAntiStringing] = useLocalStorageState(
+    "gcoordinator-anti-stringing",
+    true,
+    parseBool,
+    String,
+  );
+  const bedSize = useSyncExternalStore(subscribe, getBedSizeSnapshot);
+  const printSettings = useSyncExternalStore(
+    subscribe,
+    getPrintSettingsSnapshot,
+  );
+
+  const printer = printers.find((p) => p.id === id);
+  const job = useMemo(
+    () => (isOpen ? readJob(gcode) : null),
+    [gcode, isOpen],
+  );
+
+  const exportOptions: ExportOptions = useMemo(
+    () => ({
+      primeLine,
+      antiStringing,
+      printSettings,
+      bedSize,
+    }),
+    [primeLine, antiStringing, printSettings, bedSize],
+  );
+
+  const customPrimeSkipped = useMemo(() => {
+    if (!isOpen || printer || !job || !primeLine) return false;
+    return (
+      generatePrimeLine(job, {
+        bed: [bedSize?.x ?? 200, bedSize?.y ?? 200],
+        maxZ: bedSize?.z,
+        printSettings,
+        includeFanRestore: true,
+      }) === null
+    );
+  }, [isOpen, printer, job, primeLine, bedSize, printSettings]);
 
   if (!isOpen) return null;
   const error = printer && profileError(printer, job);
   const preset =
-    printer && job && !error ? generateProfile(printer, job) : null;
+    printer && job && !error
+      ? generateProfile(printer, job, exportOptions)
+      : null;
+  const primeSkipped = preset ? preset.primeSkipped : customPrimeSkipped;
 
   return (
     <div
@@ -90,6 +142,46 @@ export default function DownloadModal({
             ))}
           </select>
         </label>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-gray-200">
+            <label className="flex items-center gap-1.5 cursor-pointer select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+              <input
+                type="checkbox"
+                checked={primeLine}
+                disabled={!job}
+                onChange={(e) => setPrimeLine(e.target.checked)}
+                className="accent-accent rounded cursor-pointer disabled:cursor-not-allowed"
+              />
+              <span>Prime line (start)</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer select-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+              <input
+                type="checkbox"
+                checked={antiStringing}
+                disabled={!job}
+                onChange={(e) => setAntiStringing(e.target.checked)}
+                className="accent-accent rounded cursor-pointer disabled:cursor-not-allowed"
+              />
+              <span>Anti-stringing wipe &amp; retract (end)</span>
+            </label>
+          </div>
+          {!printer && !job && (
+            <p className="text-xs text-gray-400">
+              Prime line and anti-stringing require standard Cartesian G-code.
+            </p>
+          )}
+          {!printer && job && (primeLine || antiStringing) && (
+            <p className="text-xs text-gray-400">
+              Prime line runs after the Python heating header; anti-stringing
+              runs right before End G-code.
+            </p>
+          )}
+          {!error && primeSkipped && (
+            <p className="text-xs text-amber-300">
+              Skipped prime line: no clearance along bed edges.
+            </p>
+          )}
+        </div>
         {printer && job && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-300">
             <span>Python settings</span>
@@ -110,7 +202,8 @@ export default function DownloadModal({
           printer && (
             <p className="text-xs leading-5 text-amber-200">
               Experimental preset. Check commands, nozzle size and bed clearance
-              before printing. Load and prime filament first.{" "}
+              before printing.{" "}
+              {!primeLine && "Load and prime filament first. "}
               {printer.family === "bambu" &&
                 "Requires an existing bed mesh and a clean nozzle. No AMS, wiping or auto-calibration. "}
               {printer.family === "ender" && "Level the bed manually. "}
@@ -119,10 +212,12 @@ export default function DownloadModal({
           )
         )}
         <ExportEditor
-          key={id}
+          key={`${id}:${primeLine}:${antiStringing}`}
           preset={preset}
           disabled={!!error}
           body={preset && job ? job.body : gcode}
+          job={job}
+          exportOptions={exportOptions}
           filename={filename}
           onClose={onClose}
         />
@@ -135,6 +230,8 @@ interface ExportEditorProps {
   preset: { start: string; end: string } | null;
   disabled: boolean;
   body: string;
+  job: ReturnType<typeof readJob>;
+  exportOptions: ExportOptions;
   filename: string;
   onClose: () => void;
 }
@@ -143,6 +240,8 @@ function ExportEditor({
   preset,
   disabled,
   body,
+  job,
+  exportOptions,
   filename,
   onClose,
 }: ExportEditorProps) {
@@ -160,7 +259,10 @@ function ExportEditor({
   function download() {
     if (disabled) return;
     const name = filename.endsWith(".gcode") ? filename : filename + ".gcode";
-    downloadTextFile(name, assembleGCode(start, body, end));
+    const content = preset
+      ? assembleGCode(start, body, end)
+      : prepareCustomExport(start, body, end, job, exportOptions).content;
+    downloadTextFile(name, content);
     onClose();
   }
 

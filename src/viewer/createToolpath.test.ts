@@ -86,21 +86,21 @@ it.each([undefined, settings])(
 );
 
 it.each([undefined, settings])(
-  "applies green-to-red vertex colors only when overhang mode is enabled",
+  "applies green-to-red vertex colors only when an analysis mode is enabled",
   (options) => {
     const gcode = [
       "M83",
       "G0 X0 Y0 Z0.2",
-      "G1 X20 Y0 Z0.2 E1",
+      "G1 F600 X20 Y0 Z0.2 E1",
       "G0 X0 Y5 Z0.7",
-      "G1 X20 Y5 Z0.7 E1",
+      "G1 F600 X20 Y5 Z0.7 E1",
     ].join("\n");
 
-    const plain = createToolpath(gcode, options, undefined, false);
+    const plain = createToolpath(gcode, options, undefined, "none");
     expect(plain.mesh.geometry.getAttribute("color")).toBeUndefined();
     plain.dispose();
 
-    const colored = createToolpath(gcode, options, undefined, true);
+    const colored = createToolpath(gcode, options, undefined, "overhang");
     const color = colored.mesh.geometry.getAttribute("color");
     expect(color).toBeDefined();
     expect(color.count).toBe(
@@ -113,3 +113,25 @@ it.each([undefined, settings])(
     colored.dispose();
   },
 );
+
+it("overlays colliding travel moves in collision mode only", () => {
+  const gcode = [
+    "M83",
+    "G0 X10 Y0 Z0.5",
+    "G1 F300 X10 Y20 Z0.5 E2",
+    "G0 X10 Y0 Z1.0",
+    "G1 F300 X10 Y20 Z1.0 E2",
+    "G0 X0 Y10 Z0.5",
+    "G0 X20 Y10 Z0.5",
+    "G1 F300 X25 Y10 Z0.5 E1",
+  ].join("\n");
+
+  const overhangPath = createToolpath(gcode, settings, undefined, "overhang");
+  expect(overhangPath.mesh.children).toHaveLength(0);
+  overhangPath.dispose();
+
+  const collisionPath = createToolpath(gcode, settings, undefined, "collision");
+  expect(collisionPath.mesh.children).toHaveLength(1);
+  collisionPath.dispose();
+  expect(collisionPath.mesh.children).toHaveLength(0);
+});

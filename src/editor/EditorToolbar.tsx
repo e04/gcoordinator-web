@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { downloadTextFile } from "../utils/downloadTextFile";
 import {
+  Bot,
   ClipboardPaste,
   Copy,
   Download,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import { formatPythonWithRuff } from "./ruffFormatter";
 import IconButtonWithTooltip from "../components/IconButtonWithTooltip";
+import AgentsModal from "../components/AgentsModal";
 
 interface ToolbarProps {
   code: string;
@@ -18,6 +20,7 @@ interface ToolbarProps {
 
 export function EditorToolbar({ code, onChange, onOpen }: ToolbarProps) {
   const [isFormatting, setIsFormatting] = useState(false);
+  const [isAgentsModalOpen, setIsAgentsModalOpen] = useState(false);
 
   const handleCopy = async () => {
     try {
@@ -81,7 +84,18 @@ export function EditorToolbar({ code, onChange, onOpen }: ToolbarProps) {
           <Download className="h-4 w-4" aria-hidden="true" />
         </button>
       </IconButtonWithTooltip>
-      <div className="flex gap-2 ml-auto">
+      <div className="flex items-center gap-2 ml-auto">
+        <IconButtonWithTooltip tooltip="AGENTS.md for AI agents">
+          <button
+            type="button"
+            onClick={() => setIsAgentsModalOpen(true)}
+            aria-label="AGENTS.md"
+            className="tool-button gap-1 px-2 text-xs font-mono whitespace-nowrap"
+          >
+            <Bot className="h-4 w-4" aria-hidden="true" />
+            <span>AGENTS.md</span>
+          </button>
+        </IconButtonWithTooltip>
         <IconButtonWithTooltip
           tooltip={isFormatting ? "Formatting code..." : "Format code"}
         >
@@ -116,6 +130,10 @@ export function EditorToolbar({ code, onChange, onOpen }: ToolbarProps) {
           </button>
         </IconButtonWithTooltip>
       </div>
+      <AgentsModal
+        isOpen={isAgentsModalOpen}
+        onClose={() => setIsAgentsModalOpen(false)}
+      />
     </div>
   );
 }
