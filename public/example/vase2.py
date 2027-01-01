@@ -1,7 +1,9 @@
+"""Wavy vase that widens at the middle. Dimensions in mm."""
+
 import numpy as np
 import gcoordinator as gc
 
-default_settings = {
+SETTINGS = {
     "Print": {
         "nozzle": {"nozzle_diameter": 0.8, "filament_diameter": 1.75},
         "layer": {"layer_height": 0.5},
@@ -24,10 +26,10 @@ default_settings = {
     },
 }
 
-gc.set_settings(default_settings)
+gc.set_settings(SETTINGS)
 
 TOTAL_LAYERS = 160
-LAYER_HEIGHT = default_settings["Print"]["layer"]["layer_height"]
+LAYER_HEIGHT = SETTINGS["Print"]["layer"]["layer_height"]
 BASE_RADIUS = 20
 MAX_RADIUS = 50
 PEAK_LAYER = 80
@@ -44,78 +46,56 @@ WALL_SKIP_END_LAYERS = 3
 SKIRT_OFFSET = 20
 SKIRT_POINTS = 200
 
-
-def calculate_radius_at_layer(layer: float) -> float:
-    if isinstance(layer, np.ndarray):
-        angle = np.where(
-            layer <= PEAK_LAYER,
-            (layer / PEAK_LAYER) * (np.pi / 2),
-            (np.pi / 2)
-            + ((layer - PEAK_LAYER) / (TOTAL_LAYERS - PEAK_LAYER)) * (np.pi / 2),
-        )
-    else:
-        if layer <= PEAK_LAYER:
-            angle = (layer / PEAK_LAYER) * (np.pi / 2)
-        else:
-            angle = (np.pi / 2) + (
-                (layer - PEAK_LAYER) / (TOTAL_LAYERS - PEAK_LAYER)
-            ) * (np.pi / 2)
-    shape_factor = np.power(np.sin(angle), SMOOTHNESS)
-    return BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * shape_factor
+# Trim the steep sections at both ends of the profile.
+START_LAYER = BOTTOM_LAYERS + WALL_SKIP_START_LAYERS
+END_LAYER = TOTAL_LAYERS - WALL_SKIP_END_LAYERS
 
 
-def calculate_wall_start_radius() -> float:
-    return calculate_radius_at_layer(BOTTOM_LAYERS)
-
-
-def create_skirt_path() -> gc.Path:
-    angles = np.linspace(0, 2 * np.pi, SKIRT_POINTS)
-    radius = calculate_wall_start_radius() + WAVE_AMPLITUDE + SKIRT_OFFSET
-    x = radius * np.cos(angles)
-    y = radius * np.sin(angles)
-    z = np.full_like(angles, LAYER_HEIGHT)
-    return gc.Path(x, y, z)
-
-
-def create_spiral_bottom() -> gc.Path:
-    wall_start_layer = BOTTOM_LAYERS + WALL_SKIP_START_LAYERS
-    max_radius = calculate_radius_at_layer(wall_start_layer) + WAVE_AMPLITUDE
-    num_turns = int(max_radius / INFILL_DISTANCE)
-    total_points = num_turns * SPIRAL_POINTS_PER_TURN
-    theta = np.linspace(0, 2 * np.pi * num_turns, total_points)
-    r = np.linspace(0, max_radius, total_points)
-    x = r * np.cos(theta)
-    y = r * np.sin(theta)
-    z = np.full_like(theta, LAYER_HEIGHT)
-    return gc.Path(x, y, z)
-
-
-def create_continuous_wave_wall() -> gc.Path:
-    start_layer = BOTTOM_LAYERS + WALL_SKIP_START_LAYERS
-    end_layer = TOTAL_LAYERS - WALL_SKIP_END_LAYERS
-    wall_layers = end_layer - start_layer
-    if wall_layers <= 0:
-        return gc.Path(np.array([0]), np.array([0]), np.array([0]))
-    total_points = WALL_POINTS_PER_LAYER * wall_layers
-    theta = np.linspace(0, 2 * np.pi * wall_layers, total_points)
-    z = np.linspace(
-        (BOTTOM_LAYERS + 1) * LAYER_HEIGHT,
-        (BOTTOM_LAYERS + 1 + wall_layers) * LAYER_HEIGHT,
-        total_points,
+def radius_at(layer):
+    # Scale each side of the profile so the angle reaches pi/2 at the widest layer.
+    above_peak = (layer - PEAK_LAYER) / (TOTAL_LAYERS - PEAK_LAYER)
+    angle = np.where(
+        layer <= PEAK_LAYER,
+        (layer / PEAK_LAYER) * (np.pi / 2),
+        np.pi / 2 + above_peak * (np.pi / 2),
     )
-    layer_progress = np.linspace(start_layer, end_layer, total_points)
-    expanding_radius = calculate_radius_at_layer(layer_progress)
-    wave_angle = theta * (WAVE_FREQUENCY + WAVE_PHASE_SHIFT)
-    radius = expanding_radius + WAVE_AMPLITUDE * np.cos(wave_angle)
-    x = radius * np.cos(theta)
-    y = radius * np.sin(theta)
-    return gc.Path(x, y, z)
+    return BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * np.sin(angle) ** SMOOTHNESS
 
 
-full_object = []
-skirt = create_skirt_path()
-full_object.append(skirt)
-bottom = create_spiral_bottom()
-full_object.append(bottom)
-wave_wall = create_continuous_wave_wall()
-full_object.append(wave_wall)
+def polar_path(theta, radius, z) -> gc.Path:
+    return gc.Path(radius * np.cos(theta), radius * np.sin(theta), z)
+
+
+def create_skirt() -> gc.Path:
+    theta = np.linspace(0, 2 * np.pi, SKIRT_POINTS)
+    radius = radius_at(BOTTOM_LAYERS) + WAVE_AMPLITUDE
+    return polar_path(theta, radius + SKIRT_OFFSET, np.full_like(theta, LAYER_HEIGHT))
+
+
+def create_bottom() -> gc.Path:
+    outer_radius = radius_at(START_LAYER) + WAVE_AMPLITUDE
+    turns = int(outer_radius / INFILL_DISTANCE)
+    points = turns * SPIRAL_POINTS_PER_TURN
+    theta = np.linspace(0, 2 * np.pi * turns, points)
+    radius = np.linspace(0, outer_radius, points)
+    return polar_path(theta, radius, np.full_like(theta, LAYER_HEIGHT))
+
+
+def create_wall() -> gc.Path:
+    turns = END_LAYER - START_LAYER
+    if turns <= 0:
+        return gc.Path(np.array([0]), np.array([0]), np.array([0]))
+    points = turns * WALL_POINTS_PER_LAYER
+    theta = np.linspace(0, 2 * np.pi * turns, points)
+    # Start printing just above the base even when the profile is trimmed.
+    layers = np.linspace(START_LAYER, END_LAYER, points)
+    first_layer = BOTTOM_LAYERS + 1
+    z = np.linspace(
+        first_layer * LAYER_HEIGHT, (first_layer + turns) * LAYER_HEIGHT, points
+    )
+
+    wave = WAVE_AMPLITUDE * np.cos(theta * (WAVE_FREQUENCY + WAVE_PHASE_SHIFT))
+    return polar_path(theta, radius_at(layers) + wave, z)
+
+
+full_object = [create_skirt(), create_bottom(), create_wall()]

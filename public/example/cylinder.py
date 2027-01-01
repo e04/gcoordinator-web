@@ -1,7 +1,9 @@
+"""Cylinder with crosshatched bottom infill and a spiral wall. Dimensions in mm."""
+
 import numpy as np
 import gcoordinator as gc
 
-default_settings = {
+SETTINGS = {
     "Print": {
         "nozzle": {"nozzle_diameter": 0.8, "filament_diameter": 1.75},
         "layer": {"layer_height": 0.5},
@@ -24,81 +26,51 @@ default_settings = {
     },
 }
 
-gc.set_settings(default_settings)
+gc.set_settings(SETTINGS)
 
 TOTAL_LAYERS = 50
-LAYER_HEIGHT = default_settings["Print"]["layer"]["layer_height"]
+LAYER_HEIGHT = SETTINGS["Print"]["layer"]["layer_height"]
 BASE_RADIUS = 40
-LAST_RADIUS = 40
+TOP_RADIUS = 40
 BOTTOM_LAYERS = 2
-SPIRAL_POINTS_PER_TURN = 120
 INFILL_DISTANCE = 2.0
 WALL_POINTS_PER_LAYER = 720
 SKIRT_OFFSET = 5
 SKIRT_POINTS = 200
 
 
-def calculate_radius_at_layer(layer: float) -> float:
-    return BASE_RADIUS + (LAST_RADIUS - BASE_RADIUS) * (layer / TOTAL_LAYERS)
+def radius_at(layer):
+    progress = layer / TOTAL_LAYERS
+    return BASE_RADIUS + (TOP_RADIUS - BASE_RADIUS) * progress
 
 
-def calculate_wall_start_radius() -> float:
-    return calculate_radius_at_layer(BOTTOM_LAYERS)
-
-
-def create_skirt_path() -> gc.Path:
-    angles = np.linspace(0, 2 * np.pi, SKIRT_POINTS)
-    radius = calculate_wall_start_radius() + SKIRT_OFFSET
-    return gc.Path(
-        radius * np.cos(angles),
-        radius * np.sin(angles),
-        np.full_like(angles, LAYER_HEIGHT),
-    )
-
-
-def create_bottom_infill() -> list[gc.Path]:
-    radius = calculate_wall_start_radius()
-    angles = np.linspace(0, 2 * np.pi, WALL_POINTS_PER_LAYER)
-    x = radius * np.cos(angles)
-    y = radius * np.sin(angles)
-    return [
-        gc.line_infill(
-            gc.Path(x, y, np.full_like(angles, (i + 1) * LAYER_HEIGHT)),
-            infill_distance=INFILL_DISTANCE,
-            angle=0 if i % 2 == 0 else np.pi / 2,
-        )
-        for i in range(BOTTOM_LAYERS)
-    ]
-
-
-def create_bottom_walls() -> list[gc.Path]:
-    angles = np.linspace(0, 2 * np.pi, WALL_POINTS_PER_LAYER)
-    return [
-        gc.Path(
-            calculate_radius_at_layer(i + 1) * np.cos(angles),
-            calculate_radius_at_layer(i + 1) * np.sin(angles),
-            np.full_like(angles, (i + 1) * LAYER_HEIGHT),
-        )
-        for i in range(BOTTOM_LAYERS)
-    ]
-
-
-def create_continuous_wall() -> gc.Path:
-    wall_layers = TOTAL_LAYERS - BOTTOM_LAYERS
-    total_points = WALL_POINTS_PER_LAYER * wall_layers
-    theta = np.linspace(0, 2 * np.pi * wall_layers, total_points)
-    z = np.linspace(
-        BOTTOM_LAYERS * LAYER_HEIGHT, TOTAL_LAYERS * LAYER_HEIGHT, total_points
-    )
-    radius = calculate_radius_at_layer(
-        np.linspace(BOTTOM_LAYERS, TOTAL_LAYERS, total_points)
-    )
+def circle_path(radius: float, layer: int, points: int) -> gc.Path:
+    theta = np.linspace(0, 2 * np.pi, points)
+    z = np.full_like(theta, layer * LAYER_HEIGHT)
     return gc.Path(radius * np.cos(theta), radius * np.sin(theta), z)
 
 
-full_object = [
-    create_skirt_path(),
-    *create_bottom_walls(),
-    *create_bottom_infill(),
-    create_continuous_wall(),
-]
+def create_wall() -> gc.Path:
+    turns = TOTAL_LAYERS - BOTTOM_LAYERS
+    points = WALL_POINTS_PER_LAYER * turns
+    theta = np.linspace(0, 2 * np.pi * turns, points)
+    layers = np.linspace(BOTTOM_LAYERS, TOTAL_LAYERS, points)
+    radius = radius_at(layers)
+    return gc.Path(
+        radius * np.cos(theta), radius * np.sin(theta), layers * LAYER_HEIGHT
+    )
+
+
+start_radius = radius_at(BOTTOM_LAYERS)
+skirt = circle_path(start_radius + SKIRT_OFFSET, 1, SKIRT_POINTS)
+bottom_walls = []
+bottom_infill = []
+for layer in range(1, BOTTOM_LAYERS + 1):
+    bottom_walls.append(circle_path(radius_at(layer), layer, WALL_POINTS_PER_LAYER))
+    # Keep the infill radius fixed and rotate the lines 90 degrees per layer.
+    outline = circle_path(start_radius, layer, WALL_POINTS_PER_LAYER)
+    angle = 0 if layer % 2 else np.pi / 2
+    infill = gc.line_infill(outline, infill_distance=INFILL_DISTANCE, angle=angle)
+    bottom_infill.append(infill)
+
+full_object = [skirt, *bottom_walls, *bottom_infill, create_wall()]

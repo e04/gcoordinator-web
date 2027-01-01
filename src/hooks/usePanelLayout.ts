@@ -1,3 +1,4 @@
+import { useLocalStorageNumber } from "./useLocalStorageState";
 import { useRef, useCallback, useEffect } from "react";
 
 type ResizeDirection = "horizontal" | "vertical";
@@ -18,12 +19,20 @@ interface UseResizablePanelResult {
 export function useResizablePanel(
   config: ResizableConfig,
 ): UseResizablePanelResult {
-  const { direction, containerRef, min, max, onResize, invertValue = false } = config;
+  const {
+    direction,
+    containerRef,
+    min,
+    max,
+    onResize,
+    invertValue = false,
+  } = config;
   const isDragging = useRef(false);
 
   const handleMouseDown = useCallback(() => {
     isDragging.current = true;
-    document.body.style.cursor = direction === "horizontal" ? "col-resize" : "row-resize";
+    document.body.style.cursor =
+      direction === "horizontal" ? "col-resize" : "row-resize";
     document.body.style.userSelect = "none";
   }, [direction]);
 
@@ -40,7 +49,8 @@ export function useResizablePanel(
       if (!isDragging.current || !containerRef.current) return;
 
       const rect = containerRef.current.getBoundingClientRect();
-      const containerSize = direction === "horizontal" ? rect.width : rect.height;
+      const containerSize =
+        direction === "horizontal" ? rect.width : rect.height;
       const maxValue = typeof max === "function" ? max(containerSize) : max;
 
       let newValue: number;
@@ -72,25 +82,20 @@ export function useResizablePanel(
   return { handleMouseDown };
 }
 
-interface PanelResizeState {
-  leftWidth: number;
-  setLeftWidth: (value: number) => void;
-  outputHeight: number;
-  setOutputHeight: (value: number) => void;
-  consoleHeight: number;
-  setConsoleHeight: (value: number) => void;
-}
+export function usePanelLayout() {
+  const [leftWidth, setLeftWidth] = useLocalStorageNumber(
+    "editorWidthPercent",
+    50,
+  );
+  const [outputHeight, setOutputHeight] = useLocalStorageNumber(
+    "outputHeightPx",
+    250,
+  );
+  const [consoleHeight, setConsoleHeight] = useLocalStorageNumber(
+    "consoleHeightPx",
+    128,
+  );
 
-interface UsePanelLayoutResult {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  leftPanelRef: React.RefObject<HTMLDivElement | null>;
-  rightPanelRef: React.RefObject<HTMLDivElement | null>;
-  handleHorizontalDragStart: () => void;
-  handleOutputDragStart: () => void;
-  handleConsoleDragStart: () => void;
-}
-
-export function usePanelLayout(state: PanelResizeState): UsePanelLayoutResult {
   const containerRef = useRef<HTMLDivElement>(null);
   const leftPanelRef = useRef<HTMLDivElement>(null);
   const rightPanelRef = useRef<HTMLDivElement>(null);
@@ -100,7 +105,7 @@ export function usePanelLayout(state: PanelResizeState): UsePanelLayoutResult {
     containerRef,
     min: 20,
     max: 80,
-    onResize: state.setLeftWidth,
+    onResize: setLeftWidth,
   });
 
   const { handleMouseDown: handleOutputDragStart } = useResizablePanel({
@@ -108,7 +113,7 @@ export function usePanelLayout(state: PanelResizeState): UsePanelLayoutResult {
     containerRef: rightPanelRef,
     min: 100,
     max: (h) => h - 100,
-    onResize: state.setOutputHeight,
+    onResize: setOutputHeight,
   });
 
   const { handleMouseDown: handleConsoleDragStart } = useResizablePanel({
@@ -116,11 +121,14 @@ export function usePanelLayout(state: PanelResizeState): UsePanelLayoutResult {
     containerRef: leftPanelRef,
     min: 80,
     max: (h) => h - 120,
-    onResize: state.setConsoleHeight,
+    onResize: setConsoleHeight,
     invertValue: true,
   });
 
   return {
+    leftWidth,
+    outputHeight,
+    consoleHeight,
     containerRef,
     leftPanelRef,
     rightPanelRef,

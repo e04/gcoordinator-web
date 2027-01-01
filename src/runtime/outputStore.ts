@@ -1,9 +1,8 @@
+import type { RunResult } from "./protocol";
 // Store for managing large output/error text without React state
 type Listener = () => void;
 
-interface OutputStore {
-  gcode: string;
-  stdout: string;
+interface OutputStore extends RunResult {
   error: string | null;
   selectedLine: number | null;
 }
@@ -23,24 +22,13 @@ function emitChange() {
   }
 }
 
-export function setGcode(value: string) {
-  store = { ...store, gcode: value };
+export function setRunResult(result: RunResult, error: string | null = null) {
+  store = { ...result, error, selectedLine: null };
   emitChange();
 }
 
-export function setStdout(value: string) {
-  store = { ...store, stdout: value };
-  emitChange();
-}
-
-export function setError(value: string | null) {
-  store = { ...store, error: value };
-  emitChange();
-}
-
-export function clearOutput() {
-  store = { gcode: "", stdout: "", error: null, selectedLine: null };
-  emitChange();
+export function clearOutput(error: string | null = null) {
+  setRunResult({ gcode: "", stdout: "" }, error);
 }
 
 export function setSelectedLine(line: number | null) {
@@ -58,6 +46,10 @@ export function subscribe(listener: Listener): () => void {
 }
 
 // Selectors for useSyncExternalStore
+export function getBedSizeSnapshot() {
+  return store.bedSize;
+}
+
 export function getGcodeSnapshot(): string {
   return store.gcode;
 }

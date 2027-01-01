@@ -71,7 +71,7 @@ function LoadCodeModal({
               onDrop={onDrop}
               className={`rounded-md border border-dashed px-3 py-5 text-center text-sm ${
                 isDragActive
-                  ? "border-blue-400 bg-blue-500/10 text-blue-200"
+                  ? "border-accent bg-accent/10 text-accent"
                   : "border-gray-600 bg-gray-800 text-gray-300"
               }`}
             >

@@ -7,13 +7,16 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "build:wasm": "cd gcoordinator-core-rust && cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/gcoordinator_core_rust.wasm ../src/runtime/gcoordinator-core-rust.wasm",
+    "bench:wasm": "node --experimental-strip-types wasm/benchmark.mjs"
   },
   "dependencies": {
     "@astral-sh/ruff-wasm-web": "^0.15.0",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@fontsource/ibm-plex-sans": "^6.0.2",
     "@monaco-editor/react": "^4.7.0",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.5.0",
     "@tailwindcss/vite": "^4.1.18",
     "@types/three": "^0.182.0",
     "lucide-react": "^0.563.0",
@@ -36,6 +39,7 @@
     "globals": "^16.5.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
-    "vite": "^7.2.4"
+    "vite": "^7.2.4",
+    "vitest": "^4.0.18"
   }
 }

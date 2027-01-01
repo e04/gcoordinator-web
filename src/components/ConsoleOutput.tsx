@@ -3,7 +3,7 @@ import {
   subscribe,
   getStdoutSnapshot,
   getErrorSnapshot,
-} from "./outputStore";
+} from "../runtime/outputStore";
 
 function ConsoleOutput() {
   const stdout = useSyncExternalStore(subscribe, getStdoutSnapshot);

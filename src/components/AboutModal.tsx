@@ -18,7 +18,7 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
         <div className="py-6 px-8">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <h2 className="text-2xl font-bold text-white">
+              <h2 className="text-2xl font-semibold text-white">
                 gcoordinator-web
               </h2>
             </div>
@@ -38,12 +38,12 @@ export default function AboutModal({ isOpen, onClose }: AboutModalProps) {
                 using Python code.
               </p>
               <p>
-                This is a browser-based frontend of{" "}
+                The Rust engine implements the Python API of{" "}
                 <a
                   href="https://github.com/tomohiron907/gcoordinator"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-blue-400 hover:text-blue-300 underline"
+                  className="text-accent hover:text-accent-light underline"
                 >
                   gcoordinator
                 </a>

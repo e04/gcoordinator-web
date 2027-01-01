@@ -1,5 +1,62 @@
 @import "tailwindcss";
 
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+
+@theme {
+	--font-sans: "IBM Plex Sans", system-ui, sans-serif;
+	--font-mono: "IBM Plex Mono", monospace;
+	--color-gray-950: #191b1d;
+	--color-gray-900: #202224;
+	--color-gray-800: #292c2f;
+	--color-gray-700: #3c4044;
+	--color-gray-600: #555b60;
+	--color-gray-500: #949ba1;
+	--color-gray-400: #abb2b8;
+	--color-gray-300: #c6ccd0;
+	--color-gray-200: #dadfe2;
+	--color-gray-100: #eef0f2;
+	--color-accent: #f59e42;
+	--color-accent-light: #ffb76a;
+	--color-path: #86c2ca;
+	--radius-md: 3px;
+	--radius-lg: 4px;
+	--text-sm: 13px;
+	--text-sm--line-height: 20px;
+}
+
+@layer base {
+	button:enabled {
+		cursor: pointer;
+	}
+
+	:focus-visible {
+		outline: 1px solid var(--color-accent);
+		outline-offset: -1px;
+	}
+}
+
+@layer components {
+	.tool-button {
+		@apply inline-flex items-center justify-center rounded-md border border-transparent p-1.5 text-gray-300 transition-colors;
+		@apply enabled:hover:bg-gray-700 enabled:hover:text-white enabled:active:bg-gray-600 disabled:opacity-40;
+	}
+
+	.resize-handle {
+		background: linear-gradient(var(--color-gray-700) 0 0) center / 100% 1px no-repeat var(--color-gray-900);
+	}
+
+	.app-horizontal-resize-handle {
+		background-size: 1px 100%;
+	}
+
+	.resize-handle:hover {
+		background: var(--color-accent);
+	}
+}
+
 :root {
 	color-scheme: dark;
 }
@@ -14,13 +71,12 @@
 }
 
 * {
-	scrollbar-color: #7e7e7e #1e1e1e;
+	scrollbar-color: var(--color-gray-600) var(--color-gray-900);
 }
 
 *::-webkit-scrollbar {
 	width: 16px;
 	height: 16px;
-    scrollbar-width: thin;
 }
 
 .code-editor-container {
@@ -63,7 +119,7 @@
 
 	.app-right-panel {
 		min-height: clamp(340px, 55vh, 640px);
-		border-top: 1px solid #374151;
+		border-top: 1px solid var(--color-gray-700);
 	}
 
 	.app-horizontal-resize-handle,

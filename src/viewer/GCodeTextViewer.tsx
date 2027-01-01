@@ -11,7 +11,7 @@ import {
   getGcodeSnapshot,
   getSelectedLineSnapshot,
   setSelectedLine,
-} from "./outputStore";
+} from "../runtime/outputStore";
 
 const LINE_HEIGHT = 20; // pixels per line
 const OVERSCAN = 32; // extra rows to render above/below viewport
@@ -68,12 +68,12 @@ function GCodeTextViewer() {
     for (let i = startIndex; i <= endIndex; i++) {
       const line = lines[i];
       const className = `cursor-pointer ${
-        selectedLine === i ? "hover:bg-yellow-900" : "hover:bg-gray-700"
+        selectedLine === i ? "hover:bg-accent-light" : "hover:bg-gray-700"
       } ${
         selectedLine === i
-          ? "bg-yellow-700 text-white"
+          ? "bg-accent text-gray-950"
           : selectedLine !== null && i < selectedLine
-          ? "text-cyan-400"
+          ? "text-path"
           : selectedLine !== null && i > selectedLine
           ? "text-gray-500"
           : "text-gray-300"

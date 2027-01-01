@@ -1,132 +1,76 @@
-import { useState, useCallback, useSyncExternalStore, useEffect } from "react";
-import { getGcodeSnapshot, subscribe } from "./outputStore";
-import GCodeTextViewer from "./GCodeTextViewer";
-import ConsoleOutput from "./ConsoleOutput";
-import CodeEditor from "./CodeEditor";
-import GCode3DViewer from "./GCode3DViewer";
-import DownloadModal from "./DownloadModal";
-import AboutModal from "./AboutModal";
-import { useLocalStorageNumber } from "./hooks/useLocalStorageState";
+import { useState, useSyncExternalStore } from "react";
+import { getGcodeSnapshot, subscribe } from "./runtime/outputStore";
+import GCodeTextViewer from "./viewer/GCodeTextViewer";
+import ConsoleOutput from "./components/ConsoleOutput";
+import CodeEditor from "./editor/CodeEditor";
+import GCode3DViewer from "./viewer/GCode3DViewer";
+import DownloadModal from "./components/DownloadModal";
+import AboutModal from "./components/AboutModal";
 import { usePanelLayout } from "./hooks/usePanelLayout";
-import { usePyodideRunner } from "./hooks/usePyodideRunner";
-import { useAutoRun } from "./hooks/useAutoRun";
-import { DEFAULT_EXAMPLE, loadExampleCode } from "./examples";
+import { usePyodideRunner } from "./runtime/usePyodideRunner";
+import { useEditorCode } from "./editor/useEditorCode";
 import { Download as DownloadIcon } from "lucide-react";
-import IconButtonWithTooltip from "./IconButtonWithTooltip";
+import IconButtonWithTooltip from "./components/IconButtonWithTooltip";
 
-const CODE_STORAGE_KEY = "savedEditorCode";
+const labels = {
+  initializing: "Loading...",
+  running: "Running...",
+  ready: "Ready",
+  pending: "Pending...",
+  error: "Error",
+  stopped: "Stopped",
+};
 
 function App() {
-  const [code, setCode] = useState("");
-  const [initialCode, setInitialCode] = useState<string | null>(null);
+  const { code, changeCode } = useEditorCode();
+  const { status, busy, stop, retry, canDownload } = usePyodideRunner(code);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
-
+  const [plastic, setPlastic] = useState(false);
   const gcode = useSyncExternalStore(subscribe, getGcodeSnapshot);
-
-  const [leftWidth, setLeftWidth] = useLocalStorageNumber(
-    "editorWidthPercent",
-    50,
-  );
-  const [outputHeight, setOutputHeight] = useLocalStorageNumber(
-    "outputHeightPx",
-    250,
-  );
-  const [consoleHeight, setConsoleHeight] = useLocalStorageNumber(
-    "consoleHeightPx",
-    128,
-  );
-
-  useEffect(() => {
-    const loadInitial = async () => {
-      try {
-        const savedCode = localStorage.getItem(CODE_STORAGE_KEY);
-        if (savedCode !== null) {
-          setCode(savedCode);
-          setInitialCode(savedCode);
-          return;
-        }
-      } catch (err) {
-        console.error("Failed to load saved code from localStorage", err);
-      }
-
-      try {
-        const exampleCode = await loadExampleCode(DEFAULT_EXAMPLE);
-        setCode(exampleCode);
-        setInitialCode(exampleCode);
-      } catch (err) {
-        console.error("Failed to load initial example", err);
-        setCode("");
-        setInitialCode("");
-      }
-    };
-
-    loadInitial();
-  }, []);
-
-  const { isLoading, isRunning, runCode, lastRunCodeRef } =
-    usePyodideRunner(initialCode);
+  const downloadable = canDownload && !!gcode.trim();
 
   const {
+    leftWidth,
+    outputHeight,
+    consoleHeight,
     containerRef,
     leftPanelRef,
     rightPanelRef,
     handleHorizontalDragStart,
     handleOutputDragStart,
     handleConsoleDragStart,
-  } = usePanelLayout({
-    leftWidth,
-    setLeftWidth,
-    outputHeight,
-    setOutputHeight,
-    consoleHeight,
-    setConsoleHeight,
-  });
-
-  const handleRun = useCallback(() => {
-    runCode(code);
-  }, [code, runCode]);
-
-  const handleCodeChange = useCallback((value: string) => {
-    setCode(value);
-    try {
-      localStorage.setItem(CODE_STORAGE_KEY, value);
-    } catch (err) {
-      console.error("Failed to save code to localStorage", err);
-    }
-  }, []);
-
-  useAutoRun({
-    code,
-    isLoading,
-    isRunning,
-    lastRunCodeRef,
-    onRun: handleRun,
-  });
-
-  const handleOpenModal = useCallback(() => {
-    if (!gcode || !gcode.trim()) {
-      return;
-    }
-    setIsModalOpen(true);
-  }, [gcode]);
+  } = usePanelLayout();
 
   return (
-    <div className="h-screen bg-gray-900 text-white flex flex-col overflow-hidden">
+    <div className="h-screen bg-gray-900 text-gray-100 flex flex-col overflow-hidden">
       <header className="bg-gray-800 px-2 py-2 flex items-center justify-between gap-2 border-b border-gray-700 flex-shrink-0">
         <div className="flex min-w-0 items-center gap-2 sm:gap-8">
-          <h1 className="text-sm sm:text-lg font-bold truncate">
-            gcoordinator-web (beta)
+          <h1 className="text-sm sm:text-base font-semibold tracking-tight truncate">
+            gcoordinator-web
           </h1>
           <div className="flex items-center gap-2">
             <div
               className={`w-2 h-2 rounded-full transition-colors ${
-                isLoading || isRunning ? "bg-yellow-400" : "bg-green-400"
+                status === "error"
+                  ? "bg-red-400"
+                  : status === "ready"
+                    ? "bg-[#87bf99]"
+                    : "bg-accent"
               }`}
             />
             <span className="text-xs sm:text-sm font-medium text-gray-300 whitespace-nowrap">
-              {isLoading ? "Loading..." : isRunning ? "Running..." : "Ready"}
+              {labels[status]}
             </span>
+            {(busy || status === "error" || status === "stopped") && (
+              <button
+                type="button"
+                className="text-xs underline"
+                onClick={busy ? stop : retry}
+              >
+                {busy ? "Stop" : "Retry"}
+              </button>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
@@ -152,7 +96,7 @@ function App() {
           <button
             type="button"
             onClick={() => setIsAboutModalOpen(true)}
-            className="px-2 sm:px-3 py-1 text-xs sm:text-sm border border-gray-600 rounded-md bg-gray-700 hover:bg-gray-600 text-white transition-colors"
+            className="px-2 sm:px-3 py-1 text-xs sm:text-sm rounded-md hover:bg-gray-700 text-gray-300 hover:text-white transition-colors"
           >
             About
           </button>
@@ -166,15 +110,15 @@ function App() {
           className="app-left-panel flex flex-col min-h-0"
         >
           <div className="flex-1 min-h-0">
-            <CodeEditor code={code} onChange={handleCodeChange} />
+            <CodeEditor code={code ?? ""} onChange={changeCode} />
           </div>
           <div
             onMouseDown={handleConsoleDragStart}
-            className="app-console-resize-handle h-1 bg-gray-700 hover:bg-blue-500 cursor-row-resize transition-colors flex-shrink-0"
+            className="app-console-resize-handle h-1 resize-handle cursor-row-resize transition-colors flex-shrink-0"
           />
           <div
             style={{ height: `${consoleHeight}px` }}
-            className="app-console-output border-t border-gray-700 bg-black overflow-auto py-1 px-2 flex-shrink-0"
+            className="app-console-output bg-gray-950 overflow-auto py-1 px-2 flex-shrink-0"
           >
             <ConsoleOutput />
           </div>
@@ -182,7 +126,7 @@ function App() {
 
         <div
           onMouseDown={handleHorizontalDragStart}
-          className="app-horizontal-resize-handle w-1 bg-gray-700 hover:bg-blue-500 cursor-col-resize transition-colors flex-shrink-0"
+          className="app-horizontal-resize-handle w-1 resize-handle cursor-col-resize transition-colors flex-shrink-0"
         />
 
         <div
@@ -191,38 +135,52 @@ function App() {
           className="app-right-panel relative bg-gray-950 min-h-0 overflow-hidden"
         >
           <div className="flex items-center gap-2 px-2 py-1 bg-gray-800 border-b border-gray-700">
+            <div role="group" aria-label="Preview mode" className="flex rounded-md bg-gray-950 p-0.5 text-xs">
+              {[false, true].map((isPlastic) => (
+                <button
+                  key={String(isPlastic)}
+                  type="button"
+                  aria-pressed={plastic === isPlastic}
+                  onClick={() => setPlastic(isPlastic)}
+                  className="rounded px-2 py-1 text-gray-300 hover:text-white font-medium aria-pressed:bg-gray-700 aria-pressed:text-accent"
+                >
+                  {isPlastic ? "Realistic" : "Toolpath"}
+                </button>
+              ))}
+            </div>
             <div className="flex gap-2 ml-auto">
               <IconButtonWithTooltip tooltip="Download gcode">
                 <button
                   type="button"
-                  onClick={handleOpenModal}
+                  disabled={!downloadable}
+                  onClick={() => setIsModalOpen(true)}
                   aria-label="Download G-code"
-                  className="p-1.5 border border-emerald-500/60 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition-colors inline-flex items-center justify-center"
+                  className="tool-button text-accent enabled:hover:bg-accent enabled:hover:text-gray-950 disabled:cursor-not-allowed"
                 >
                   <DownloadIcon className="h-4 w-4" aria-hidden="true" />
                 </button>
               </IconButtonWithTooltip>
             </div>
           </div>
-          {(isLoading || isRunning) && (
+          {busy && (
             <div className="absolute top-9 left-0 right-0 h-1 z-30 overflow-hidden bg-gray-700">
-              <div className="h-full w-1/3 bg-blue-500 animate-[loading-bar_1s_ease-in-out_infinite]" />
+              <div className="h-full w-1/3 bg-accent animate-[loading-bar_1s_ease-in-out_infinite]" />
             </div>
           )}
-          <GCode3DViewer />
+          <GCode3DViewer plastic={plastic} />
           <div
             style={{ height: `${outputHeight - 40}px` }}
-            className="app-output-overlay absolute px-0 py-0 top-10 left-0 right-0 bg-gray-900/60 border-b border-gray-700 overflow-auto p-4 z-10"
+            className="app-output-overlay absolute px-0 py-0 top-10 left-0 right-0 bg-gray-900/90 overflow-auto p-4 z-10"
           >
             <GCodeTextViewer />
           </div>
           <div
             onMouseDown={handleOutputDragStart}
             style={{ top: `${outputHeight}px` }}
-            className="app-output-resize-handle absolute left-0 right-0 h-1 bg-gray-700 hover:bg-blue-500 cursor-row-resize transition-colors z-20"
+            className="app-output-resize-handle absolute left-0 right-0 h-1 resize-handle cursor-row-resize transition-colors z-20"
           />
           <DownloadModal
-            isOpen={isModalOpen}
+            isOpen={isModalOpen && downloadable}
             onClose={() => setIsModalOpen(false)}
             gcode={gcode}
           />

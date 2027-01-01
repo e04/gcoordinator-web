@@ -1,6 +1,6 @@
 # gcoordinator-web
 
-A browser-based G-code generation tool for 3D printing, powered by gcoordinator.
+A browser-based G-code generation tool for 3D printing, powered by gcoordinator-core-rust.
 
 **Live demo:** https://e04.github.io/gcoordinator-web/
 
@@ -10,7 +10,7 @@ A browser-based G-code generation tool for 3D printing, powered by gcoordinator.
 
 gcoordinator-web is an online editor and 3D preview tool for generating G-code using Python code — directly in your browser, with no installation required.
 
-Write Python scripts that define 3D printing toolpaths using the [gcoordinator](https://github.com/tomohiron907/gcoordinator) library, and instantly see both the generated G-code and a real-time 3D visualization. When you're satisfied, download the G-code file ready for your printer.
+Write Python scripts that define 3D printing toolpaths using the [gcoordinator](https://github.com/tomohiron907/gcoordinator) API, and instantly see both the generated G-code and a real-time 3D visualization. When you're satisfied, download the G-code file ready for your printer.
 
 ### Key Features
 
@@ -19,11 +19,23 @@ Write Python scripts that define 3D printing toolpaths using the [gcoordinator](
 - **Monaco-based code editor** — Syntax highlighting, autocompletion, and a familiar editing experience (the same editor that powers VS Code).
 - **G-code download** — Export generated G-code directly from the browser.
 
+### Printer presets (experimental)
+
+Open **Download G-code** and choose a printer. Custom keeps the original Python output and saves your manual start and end code. Selecting a preset replaces the initial heating, fan and extrusion block only at export. The app remembers the printer locally. Preset edits apply to the current download only.
+
+Set `Print.temperature.nozzle_temperature` and `Print.temperature.bed_temperature` through `gc.set_settings(...)` in Python. Presets use the values emitted by the Rust engine, including calculated values. Individual path changes remain in the file. Scripts without settings start from library defaults on each run.
+
+- Bambu Lab A1 mini, A1, P1P, P1S, P2S, X1, X1 Carbon, X1E and H2S assume a clean nozzle and an existing mesh. They omit AMS, wiping, plate-specific offsets and calibration.
+- Creality Ender-3 and V2 assume a manually leveled bed. The preset caps the nozzle at 240 °C.
+- Original Prusa MK3S/MK3S+ and MK4 use different mesh probing sequences. Clean the nozzle before probing.
+
+These simplified presets have not been tested on hardware. Use a single loaded and primed spool. Verify the commands, material, installed nozzle, firmware and bed clearance before printing. The app checks Python temperatures and rectangular XYZ bounds before preset export. P1P, P1S and X1-series presets also check the front-left 18 × 28 mm cutter zone defined in [Bambu Studio](https://github.com/bambulab/BambuStudio/tree/master/resources/profiles/BBL/machine). Checks exclude the approach from homing, other exclusion zones, clamps and manual edits. The app does not resize or recenter the toolpath.
+
 ## Relationship to gcoordinator
 
 [gcoordinator](https://github.com/tomohiron907/gcoordinator) is a Python library created by **tomohiron907** for generating G-code for 3D printing through code.
 
-**gcoordinator-web** is a browser-based frontend that brings the gcoordinator workflow to the web. Under the hood, it uses [gcoordinator-lite](https://github.com/e04/gcoordinator-lite) — a lightweight fork optimized for running in the browser via Pyodide.
+**gcoordinator-web** implements this Python API with [gcoordinator-core-rust](gcoordinator-core-rust/). The editor exposes the familiar `gcoordinator` import through a local Python binding. No external gcoordinator package is required.
 
 ## Usage
 
