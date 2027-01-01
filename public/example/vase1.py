@@ -3,8 +3,33 @@
 import numpy as np
 import gcoordinator as gc
 
+SETTINGS = {
+    "Print": {
+        "nozzle": {"nozzle_diameter": 1.2, "filament_diameter": 1.75},
+        "layer": {"layer_height": 1.0},
+        "speed": {"print_speed": 1000, "travel_speed": 5000},
+        "origin": {"x": 90, "y": 90},
+        "fan_speed": {"fan_speed": 128},
+        "temperature": {"nozzle_temperature": 220, "bed_temperature": 50},
+        "travel_option": {
+            "retraction": False,
+            "retraction_distance": 2.0,
+            "unretraction_distance": 2.0,
+            "z_hop": False,
+            "z_hop_distance": 3,
+        },
+        "extrusion_option": {"extrusion_multiplier": 1.5},
+    },
+    "Hardware": {
+        "kinematics": "Cartesian",
+        "bed_size": {"bed_size_x": 180, "bed_size_y": 180, "bed_size_z": 180},
+    },
+}
+
+gc.set_settings(SETTINGS)
+
 TOTAL_LAYERS = 100
-LAYER_HEIGHT = 1.0
+LAYER_HEIGHT = SETTINGS["Print"]["layer"]["layer_height"]
 BASE_RADIUS = 35
 TOP_RADIUS = 35
 WAVE_AMPLITUDE = 1
